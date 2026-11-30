@@ -17,6 +17,7 @@ journal/YYYY-MM.json. Приложение при открытии скачив�
 from __future__ import annotations
 
 import argparse
+import signal
 import datetime as dt
 import json
 import os
@@ -256,6 +257,18 @@ def main() -> None:
         print("брокер недоступен, смена завершена", flush=True)
         return 1
     client.loop_start()
+
+    # при остановке смены закрываем сессию по-человечески, а не обрывом
+    def shutdown(_signum=None, _frame=None):
+        try:
+            client.disconnect()
+            client.loop_stop()
+        finally:
+            flush(push=not args.no_push)
+        print("смена завершена, сессия закрыта", flush=True)
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, shutdown)
 
     last_flush = last_push = time.time()
     try:
