@@ -190,23 +190,33 @@ def flush(push: bool) -> None:
         save_month(key)
     if not push:
         return
-    try:
-        subprocess.run(["git", "-C", str(REPO), "add", JOURNAL_DIR], check=True)
-        diff = subprocess.run(
-            ["git", "-C", str(REPO), "diff", "--cached", "--quiet"]
-        ).returncode
-        if diff != 0:
+    git = ["git", "-C", str(REPO)]
+
+    def run(*args: str, check: bool = True):
+        return subprocess.run(git + list(args), check=check,
+                              capture_output=True, text=True)
+
+    # Пока смена идёт, в репозиторий пишет и публикатор версий: без подтягивания
+    # чужих коммитов push отклоняется как non-fast-forward и журнал перестаёт
+    # обновляться до конца смены. Поэтому каждый раз: fetch → reset --soft → push.
+    for attempt in range(1, 4):
+        try:
+            run("fetch", "-q", "origin", "main")
+            run("reset", "-q", "--soft", "origin/main")
+            run("add", JOURNAL_DIR)
+            has_changes = run("diff", "--cached", "--quiet", check=False).returncode != 0
+            if not has_changes:
+                return
             stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-            subprocess.run(
-                ["git", "-C", str(REPO), "-c", "user.name=astrd78",
-                 "-c", "user.email=mr.asteroid@gmail.com",
-                 "commit", "-q", "-m", f"Журнал отклонений: обновлён {stamp}"],
-                check=True,
-            )
-            subprocess.run(["git", "-C", str(REPO), "push", "--quiet", "origin", "HEAD:main"], check=True)
+            run("-c", "user.name=astrd78", "-c", "user.email=mr.asteroid@gmail.com",
+                "commit", "-q", "-m", f"Журнал отклонений: обновлён {stamp}")
+            run("push", "-q", "origin", "HEAD:main")
             print("история отправлена в репозиторий", flush=True)
-    except Exception as error:      # noqa: BLE001
-        print(f"git: {error}", flush=True)
+            return
+        except Exception as error:      # noqa: BLE001
+            print(f"git, попытка {attempt}: {error}", flush=True)
+            time.sleep(5)
+
 
 
 def main() -> None:
