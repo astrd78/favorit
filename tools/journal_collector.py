@@ -49,7 +49,12 @@ def broker_settings() -> tuple[str, int, str, str]:
     if host and user and password:
         return host, int(port or 8883), user, password
 
-    src = (ROOT / "app/src/main/java/com/kgorbenko/favorit/data/MqttRepository.kt").read_text("utf-8")
+    source_file = ROOT / "app/src/main/java/com/kgorbenko/favorit/data/MqttRepository.kt"
+    if not source_file.exists():
+        raise SystemExit(
+            "не заданы MQTT_HOST / MQTT_USER / MQTT_PASSWORD, а исходника приложения рядом нет"
+        )
+    src = source_file.read_text("utf-8")
 
     def grab(name: str) -> str:
         m = re.search(rf'const val {name} = "([^"]+)"', src)
@@ -235,7 +240,21 @@ def main() -> None:
     client.tls_set()
     client.on_connect = on_connect
     client.on_message = on_message
-    client.connect(host, port, 60)
+    # брокер отвечает на подключение по 10-13 секунд: переподключаемся с нарастающей паузой,
+    # чтобы не устраивать лавину TLS-хендшейков
+    client.reconnect_delay_set(min_delay=5, max_delay=120)
+    delay = 5
+    for attempt in range(1, 13):
+        try:
+            client.connect(host, port, 60)
+            break
+        except Exception as error:      # noqa: BLE001
+            print(f"подключение не удалось ({error}), пауза {delay} с", flush=True)
+            time.sleep(delay)
+            delay = min(delay * 2, 120)
+    else:
+        print("брокер недоступен, смена завершена", flush=True)
+        return 1
     client.loop_start()
 
     last_flush = last_push = time.time()
