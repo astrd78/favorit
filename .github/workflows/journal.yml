@@ -5,8 +5,6 @@ name: Журнал отклонений
 # держит MQTT-подписку и публикует файл месяца каждые 15 минут.
 
 on:
-  schedule:
-    - cron: '0 0,6,12,18 * * *'
   workflow_dispatch:
 
 permissions:
